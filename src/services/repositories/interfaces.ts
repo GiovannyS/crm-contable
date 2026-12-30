@@ -48,8 +48,8 @@ export interface IFeeRepository {
 
 /**
  * Contrato principal de datos (patrón Repository).
- * Para migrar a backend REST/GraphQL en una futura rama, basta con crear
- * una implementación HTTP que satisfaga esta interfaz y sustituirla en index.ts.
+ * Permite intercambiar almacenamiento local, GitHub privado o API REST/GraphQL
+ * sin modificar los componentes de la interfaz.
  */
 export interface IDataRepository {
   clients: IClientRepository;
@@ -59,4 +59,10 @@ export interface IDataRepository {
   seedIfEmpty(): Promise<boolean>;
   exportBackup(): Promise<BackupPayload>;
   importBackup(payload: BackupPayload): Promise<void>;
+}
+
+export interface ISyncableRepository extends IDataRepository {
+  syncNow(): Promise<void>;
+  getLastSyncedAt(): string | null;
+  isEncrypted(): boolean;
 }

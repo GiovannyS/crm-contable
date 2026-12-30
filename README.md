@@ -1,14 +1,19 @@
-# ContaDesk — CRM Contable (MVP Fase 1)
+# ContaDesk — CRM Contable
 
-Gestor operativo para despachos contables en React + Vite + TypeScript + Tailwind CSS v4. Abre directamente en el panel principal con persistencia local (`localStorage`) y respaldo/restauración en JSON.
+Gestor operativo para despachos contables en React + Vite + TypeScript + Tailwind CSS v4. Permite compartir una base de datos unificada entre varios usuarios usando un **repositorio privado de GitHub** (`GiovannyS/crm-contable-data`) con cifrado opcional **AES-256-GCM**, sin necesidad de backend propio.
 
 ## Módulos incluidos
+- **Conexión compartida:** enlace a `data/db.json` en un repositorio privado de GitHub (sincronización automática cada 45 s, resolución de conflictos `409` y botón manual *Sincronizar*), más modo local opcional.
 - **Dashboard:** tarjetas resumen, lista de próximos vencimientos con semáforo visual (verde / amarillo / rojo) y cobranza pendiente.
 - **Directorio de Clientes:** búsqueda por razón social o RIF, filtros por estatus (`Activo`, `En pausa`, `Inactivo`), enlaces a WhatsApp/correo y CRUD completo.
 - **Expediente del Cliente:** pestañas de **Obligaciones Fiscales**, **Bóveda de Accesos** (contraseñas ocultas con botón ver/copiar) y **Control de Honorarios**.
-- **Respaldo local:** botones **Exportar Respaldo (JSON)** e **Importar Respaldo (JSON)** en la barra superior.
+- **Respaldo local:** botones **Exportar** e **Importar** respaldo JSON en la barra superior.
 
-> **Nota de privacidad:** En esta Fase 1 los datos se guardan exclusivamente en el `localStorage` de cada navegador (con 2 clientes ficticios precargados solo la primera vez que se abre la app).
+## Cómo generar el token (Fine-Grained PAT)
+1. En GitHub, ve a **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. En **Repository access**, elige **Only select repositories** y selecciona `crm-contable-data`.
+3. En **Repository permissions → Contents**, selecciona **Read and write**.
+4. Genera el token y pégalo la primera vez que se abra ContaDesk en cada navegador. *(Opcional: define una misma clave de cifrado AES-256-GCM entre las usuarias).*
 
 ## Ejecutar en local
 
@@ -17,7 +22,7 @@ bun install
 bun run dev
 ```
 
-Compilar para producción y servir el build estático:
+Compilar y servir build de producción:
 
 ```bash
 bun run typecheck
@@ -25,18 +30,16 @@ bun run build
 npm start
 ```
 
-## Migración futura a API / Backend
+## Arquitectura de datos
 
-La capa de acceso a datos está desacoplada mediante el patrón **Repository**:
-- Contrato: `src/services/repositories/interfaces.ts` (`IDataRepository`).
-- Implementación actual: `src/services/repositories/localStorageRepository.ts`.
-- Punto único de cambio: `src/services/repositories/index.ts`.
-
-Para conectar un backend REST/GraphQL, crea una clase que implemente `IDataRepository` y reemplaza la instancia exportada en `src/services/repositories/index.ts`.
+La capa de acceso a datos implementa `IDataRepository` (`src/services/repositories/interfaces.ts`):
+- `src/services/repositories/githubRepository.ts` — sincronización contra la API de GitHub con cola de escrituras y cifrado AES-256-GCM (`src/utils/crypto.ts`).
+- `src/services/repositories/localStorageRepository.ts` — modo local en el navegador.
+- `src/services/repositories/index.ts` — fábrica `createDataRepository(config)`.
 
 ## Actualizar GitHub Pages
 
-La rama `gh-pages` contiene el resultado compilado de `dist/` junto con `.nojekyll` (`vite.config.ts` usa `base: './'` para rutas relativas):
+La rama `gh-pages` contiene el resultado compilado de `dist/` junto con `.nojekyll` (`vite.config.ts` usa `base: './'`):
 
 ```bash
 bun run build

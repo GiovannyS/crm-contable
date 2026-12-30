@@ -1,5 +1,6 @@
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, LogOut, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConnectWorkspaceView } from './components/auth/ConnectWorkspaceView';
 import { ClientFormModal } from './components/clients/ClientFormModal';
 import { ClientListView } from './components/clients/ClientListView';
 import { DashboardView } from './components/dashboard/DashboardView';
@@ -8,6 +9,7 @@ import {
   type DossierTab,
 } from './components/dossier/ClientDossierView';
 import { AppLayout, type ActiveSection } from './components/layout/AppLayout';
+import { ToastContainer } from './components/layout/ToastContainer';
 import { CrmProvider, useCrm } from './context/CrmContext';
 import type { Client, ClientStatus, CreateClientInput } from './types/domain';
 
@@ -49,7 +51,20 @@ function buildHash(route: RouteState): string {
 }
 
 function ContaDeskShell() {
-  const { loading, error, clients, createClient, updateClient } = useCrm();
+  const {
+    connectionConfig,
+    showConnectScreen,
+    closeConnectScreen,
+    connectGitHub,
+    useLocalMode,
+    disconnect,
+    retryInitialLoad,
+    loading,
+    error,
+    clients,
+    createClient,
+    updateClient,
+  } = useCrm();
   const [route, setRoute] = useState<RouteState>(() =>
     parseHashRoute(window.location.hash),
   );
@@ -108,19 +123,6 @@ function ContaDeskShell() {
     }
   };
 
-  const activeSection: ActiveSection = route.view;
-  const activeClientName =
-    route.view === 'dossier'
-      ? clients.find((c) => c.id === route.clientId)?.name ?? 'Expediente'
-      : '';
-
-  const breadcrumb =
-    route.view === 'dashboard'
-      ? ['ContaDesk', 'Dashboard']
-      : route.view === 'clients'
-        ? ['ContaDesk', 'Directorio de Clientes']
-        : ['ContaDesk', 'Clientes', activeClientName];
-
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F5F7F8]">
@@ -134,19 +136,67 @@ function ContaDeskShell() {
     );
   }
 
+  if (!connectionConfig || showConnectScreen) {
+    return (
+      <>
+        <ConnectWorkspaceView
+          onConnectGitHub={connectGitHub}
+          onUseLocalMode={useLocalMode}
+          onCancel={connectionConfig ? closeConnectScreen : undefined}
+          initialConfig={
+            connectionConfig?.mode === 'github' ? connectionConfig : null
+          }
+        />
+        <ToastContainer />
+      </>
+    );
+  }
+
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F5F7F8] p-4">
-        <div className="max-w-md rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm">
-          <AlertCircle className="mx-auto h-8 w-8 text-rose-600" />
+        <div className="w-full max-w-md rounded-2xl border border-rose-200 bg-white p-6 text-center shadow-sm">
+          <AlertCircle className="mx-auto h-9 w-9 text-rose-600" />
           <h1 className="mt-3 text-lg font-bold text-slate-900">
-            No se pudo iniciar la aplicación
+            No se pudo conectar con los datos
           </h1>
-          <p className="mt-1.5 text-sm text-slate-600">{error}</p>
+          <p className="mt-2 text-sm text-slate-600 leading-relaxed">{error}</p>
+          <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={retryInitialLoad}
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#0F3D3E] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#165254]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={disconnect}
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <LogOut className="h-4 w-4" />
+              Cambiar token / Desconectar
+            </button>
+          </div>
         </div>
+        <ToastContainer />
       </div>
     );
   }
+
+  const activeSection: ActiveSection = route.view;
+  const activeClientName =
+    route.view === 'dossier'
+      ? clients.find((c) => c.id === route.clientId)?.name ?? 'Expediente'
+      : '';
+
+  const breadcrumb =
+    route.view === 'dashboard'
+      ? ['ContaDesk', 'Dashboard']
+      : route.view === 'clients'
+        ? ['ContaDesk', 'Directorio de Clientes']
+        : ['ContaDesk', 'Clientes', activeClientName];
 
   return (
     <>

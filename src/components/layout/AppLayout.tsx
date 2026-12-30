@@ -1,9 +1,15 @@
 import {
   Briefcase,
   ChevronRight,
+  Cloud,
   Download,
+  HardDrive,
   LayoutDashboard,
+  Lock,
+  LogOut,
   Menu,
+  RefreshCw,
+  Settings2,
   Upload,
   Users,
   X,
@@ -15,6 +21,7 @@ import { validateBackupPayload } from '../../utils/backup';
 import { formatPeriodEs, getCurrentPeriod } from '../../utils/dates';
 import { getInitials } from '../../utils/format';
 import { ConfirmModal } from '../common/ConfirmModal';
+import { Modal } from '../common/Modal';
 import { ToastContainer } from './ToastContainer';
 
 export type ActiveSection = 'dashboard' | 'clients' | 'dossier';
@@ -28,6 +35,18 @@ interface AppLayoutProps {
   children: ReactNode;
 }
 
+function formatSyncTime(iso: string | null): string {
+  if (!iso) return 'Sin sincronizar';
+  try {
+    return new Date(iso).toLocaleTimeString('es-ES', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Sincronizado';
+  }
+}
+
 export function AppLayout({
   activeSection,
   breadcrumb,
@@ -36,13 +55,28 @@ export function AppLayout({
   onNavigateClient,
   children,
 }: AppLayoutProps) {
-  const { clients, exportBackup, importBackup, notify } = useCrm();
+  const {
+    clients,
+    connectionConfig,
+    syncStatus,
+    lastSyncedAt,
+    syncError,
+    isEncrypted,
+    syncNow,
+    openConnectScreen,
+    disconnect,
+    exportBackup,
+    importBackup,
+    notify,
+  } = useCrm();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [connectionModalOpen, setConnectionModalOpen] = useState(false);
   const [pendingBackup, setPendingBackup] = useState<BackupPayload | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeClients = clients.filter((c) => c.status === 'ACTIVO').slice(0, 6);
+  const isGitHubMode = connectionConfig?.mode === 'github';
 
   const handleTriggerImport = () => {
     fileInputRef.current?.click();
@@ -96,6 +130,22 @@ export function AppLayout({
         ? 'bg-[#0F3D3E] text-white shadow-sm'
         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
     }`;
+
+  const syncLabel =
+    syncStatus === 'saving'
+      ? 'Guardando...'
+      : syncStatus === 'syncing'
+        ? 'Sincronizando...'
+        : syncStatus === 'error'
+          ? 'Error de sync'
+          : `Sinc. ${formatSyncTime(lastSyncedAt)}`;
+
+  const syncDotClass =
+    syncStatus === 'error'
+      ? 'bg-rose-500'
+      : syncStatus === 'saving' || syncStatus === 'syncing'
+        ? 'bg-amber-500 animate-pulse'
+        : 'bg-emerald-500';
 
   return (
     <div className="min-h-screen flex bg-[#F5F7F8]">
@@ -207,7 +257,7 @@ export function AppLayout({
           ) : null}
         </nav>
 
-        <div className="border-t border-slate-100 p-4">
+        <div className="border-t border-slate-100 p-4 space-y-2.5">
           <div className="rounded-xl bg-[#EFF6F6] p-3 border border-[#DCECEB]">
             <p className="text-xs font-semibold text-[#0F3D3E]">
               Periodo en curso
@@ -221,7 +271,7 @@ export function AppLayout({
 
       {/* Columna principal */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -255,28 +305,91 @@ export function AppLayout({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {isGitHubMode ? (
+              <>
+                <span
+                  title={syncError ?? `Sincronizado con ${connectionConfig.owner}/${connectionConfig.repo}`}
+                  className={`hidden xl:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset whitespace-nowrap ${
+                    syncStatus === 'error'
+                      ? 'bg-rose-50 text-rose-700 ring-rose-600/20'
+                      : 'bg-slate-50 text-slate-700 ring-slate-200'
+                  }`}
+                >
+                  <span className={`h-2 w-2 rounded-full ${syncDotClass}`} />
+                  {syncLabel}
+                  {isEncrypted ? <Lock className="h-3 w-3 text-[#0F3D3E]" /> : null}
+                </span>
+
+                <button
+                  id="btn-sync-now"
+                  type="button"
+                  disabled={syncStatus === 'syncing' || syncStatus === 'saving'}
+                  onClick={() => void syncNow(false)}
+                  title="Sincronizar ahora"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 transition-colors"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 text-slate-500 ${
+                      syncStatus === 'syncing' || syncStatus === 'saving'
+                        ? 'animate-spin'
+                        : ''
+                    }`}
+                  />
+                  <span className="hidden md:inline">Sincronizar</span>
+                </button>
+
+                <button
+                  id="btn-connection-info"
+                  type="button"
+                  onClick={() => setConnectionModalOpen(true)}
+                  title="Conexión del despacho"
+                  aria-label="Conexión del despacho"
+                  className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                >
+                  <Settings2 className="h-4 w-4" />
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-500/15 whitespace-nowrap">
+                  <HardDrive className="h-3 w-3" />
+                  Solo local
+                </span>
+                <button
+                  id="btn-open-connect"
+                  type="button"
+                  onClick={openConnectScreen}
+                  title="Conectar nube"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F3D3E]/25 bg-[#EFF6F6] px-2.5 py-2 text-xs font-semibold text-[#0F3D3E] hover:bg-[#DCECEB] transition-colors whitespace-nowrap"
+                >
+                  <Cloud className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Conectar nube</span>
+                </button>
+              </>
+            )}
+
             <button
               id="btn-import-backup"
               type="button"
               onClick={handleTriggerImport}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 sm:px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap"
               title="Importar Respaldo (JSON)"
             >
-              <Upload className="h-4 w-4 text-slate-500" />
-              <span className="hidden md:inline">Importar Respaldo (JSON)</span>
-              <span className="md:hidden">Importar</span>
+              <Upload className="h-3.5 w-3.5 text-slate-500" />
+              <span className="hidden 2xl:inline">Importar Respaldo (JSON)</span>
+              <span className="hidden md:inline 2xl:hidden">Importar</span>
             </button>
             <button
               id="btn-export-backup"
               type="button"
               onClick={() => void exportBackup()}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#0F3D3E] px-3 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-[#165254] transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D3E] px-2.5 sm:px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#165254] transition-colors whitespace-nowrap"
               title="Exportar Respaldo (JSON)"
             >
-              <Download className="h-4 w-4" />
-              <span className="hidden md:inline">Exportar Respaldo (JSON)</span>
-              <span className="md:hidden">Exportar</span>
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden 2xl:inline">Exportar Respaldo (JSON)</span>
+              <span className="hidden md:inline 2xl:hidden">Exportar</span>
             </button>
           </div>
         </header>
@@ -285,6 +398,86 @@ export function AppLayout({
           {children}
         </main>
       </div>
+
+      {/* Modal info de conexión GitHub */}
+      <Modal
+        open={connectionModalOpen}
+        title="Conexión del despacho"
+        subtitle="Resumen de la sincronización con el repositorio privado."
+        onClose={() => setConnectionModalOpen(false)}
+        size="md"
+      >
+        {isGitHubMode ? (
+          <div className="space-y-4">
+            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/60 text-sm">
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="text-slate-500">Repositorio</dt>
+                <dd className="font-mono text-xs font-semibold text-slate-900">
+                  {connectionConfig.owner}/{connectionConfig.repo}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="text-slate-500">Archivo</dt>
+                <dd className="font-mono text-xs text-slate-800">
+                  {connectionConfig.filePath} ({connectionConfig.branch})
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="text-slate-500">Operador</dt>
+                <dd className="text-xs font-medium text-slate-800">
+                  {connectionConfig.operatorName || 'Despacho'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="text-slate-500">Cifrado AES-256-GCM</dt>
+                <dd className="text-xs font-semibold">
+                  {isEncrypted ? (
+                    <span className="text-emerald-700">Activo</span>
+                  ) : (
+                    <span className="text-slate-500">No activado</span>
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="text-slate-500">Última sincronización</dt>
+                <dd className="text-xs text-slate-700">
+                  {formatSyncTime(lastSyncedAt)}
+                </dd>
+              </div>
+            </dl>
+
+            {syncError ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                {syncError}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setConnectionModalOpen(false);
+                  openConnectScreen();
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Editar conexión
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConnectionModalOpen(false);
+                  disconnect();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Desconectar este navegador
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       <ConfirmModal
         open={pendingBackup !== null}
@@ -297,7 +490,7 @@ export function AppLayout({
             <div className="space-y-2">
               <p>
                 Estás a punto de importar un respaldo que reemplazará todos los
-                datos guardados actualmente en este navegador:
+                datos {isGitHubMode ? 'compartidos del despacho' : 'guardados en este navegador'}:
               </p>
               <ul className="rounded-lg bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs font-medium text-slate-700 space-y-1 tabular-nums">
                 <li>• {pendingBackup.data.clients.length} clientes</li>
