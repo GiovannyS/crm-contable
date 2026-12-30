@@ -47,7 +47,7 @@ git checkout gh-pages
 rm -rf assets index.html .nojekyll
 cp -r dist/. .
 touch .nojekyll
-git add -A && git commit -m "deploy: actualizar GitHub Pages"
+git add assets index.html .nojekyll && git commit -m "deploy: actualizar GitHub Pages"
 git push origin gh-pages
 git checkout main
 ```
